@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Мой помощник</title>
+<meta name="claude:search" content="Приложение для мастера по ремонту и видеографа. Можно считать смету ремонта и отмечать технику в чек-листе перед съёмкой. Светлый или тёмный экран с двумя вкладками.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Помощник">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#17212b;--mute:#5d6b78;--line:#d5dce3;--acc:#1f5fbf;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10161d;--card:#1a232d;--ink:#e8eef4;--mute:#9aa9b8;--line:#2d3a47;--acc:#7fb0ff;--on:#0c1a2e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10161d;--card:#1a232d;--ink:#e8eef4;--mute:#9aa9b8;--line:#2d3a47;--acc:#7fb0ff;--on:#0c1a2e;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 -apple-system,system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:26px;margin:4px 0 14px}
+nav{display:flex;gap:8px;margin-bottom:14px}
+select,button,input{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 12px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+nav button{flex:1}
+nav button[aria-pressed="true"],.main{background:var(--acc);color:var(--on);border-color:var(--acc)}
+form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+form .wide{grid-column:1/-1;width:100%}
+form[hidden]{display:none}
+input{width:100%;min-width:0}
+ul{list-style:none;padding:0;margin:0;background:var(--card);border-radius:12px}
+li{display:flex;gap:10px;align-items:center;padding:12px;border-bottom:1px solid var(--line)}
+li:last-child{border:0}
+li span,li label{flex:1;overflow-wrap:anywhere}
+small{display:block;color:var(--mute)}
+input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--acc)}
+.total{display:flex;justify-content:space-between;font-size:22px;font-weight:700;margin:14px 0}
+</style>
+</head>
+<body>
+<main>
+<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px"><h1 style="margin:0;flex:1">Мой помощник</h1><button id="ava" aria-label="Вызвать помощника" aria-expanded="false" style="width:56px;height:56px;border-radius:50%;font-size:30px;padding:0">👷</button></div>
+<div id="helper" hidden>
+<p>Нажмите на поле, затем на микрофон клавиатуры и говорите. Например: «Плитка 20 квадратов по 35 евро, краска 3 штуки по 12 евро».</p>
+<p><button id="mic" style="width:100%" aria-pressed="false">🎤 Говорить</button></p>
+<textarea id="say" rows="4" aria-label="Диктовка" style="width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)"></textarea>
+<p id="heard" role="status" style="white-space:pre-line"></p>
+<p><button id="take" class="main" style="width:100%">Отправить</button></p>
+</div>
+<nav><button id="t1" aria-pressed="true">Смета</button><button id="t2" aria-pressed="false">Перед съёмкой</button></nav>
+
+<section id="s1">
+<form id="f1">
+<input class="wide" id="name" placeholder="Работа или материал" required>
+<input id="qty" type="text" inputmode="decimal" placeholder="Количество" required>
+<select id="unit" aria-label="Единица"><option>м²</option><option>шт.</option><option>м</option><option>ч</option><option>компл.</option></select>
+<input id="price" type="text" inputmode="decimal" class="wide" placeholder="Цена за единицу, €" required>
+<button class="wide main">Добавить в смету</button>
+</form>
+<ul id="est"></ul>
+<div class="total"><span>Итого</span><span id="sum"></span></div>
+<p><button id="open" class="main" style="width:100%" aria-expanded="false">Накладная</button></p>
+<form id="f3" hidden>
+<input class="wide" id="from" placeholder="Исполнитель">
+<input class="wide" id="phone" type="tel" placeholder="Номер телефона">
+<input class="wide" id="to" placeholder="Клиент">
+<input class="wide" id="addr" placeholder="Адрес объекта">
+<input class="wide" id="no" placeholder="Номер накладной">
+<button class="wide main">Сделать PDF-накладную</button>
+</form>
+<p id="msg" role="status"></p>
+</section>
+
+<section id="s2" hidden>
+<form id="f2">
+<input class="wide" id="gear" placeholder="Что ещё взять" required>
+<button class="wide main">Добавить в список</button>
+</form>
+<ul id="list"></ul>
+<p><button id="reset">Снять все отметки</button></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const save=()=>{try{localStorage.setItem('est',JSON.stringify(est));localStorage.setItem('gear',JSON.stringify(gear))}catch(e){}};
+let est=load('est',[]);
+let gear=load('gear',['Canon R5','Canon R6','DJI Action','Дрон DJI и пульт','Объективы','Заряженные аккумуляторы','Пустые карты памяти','Штатив'].map(n=>({n,c:false})));
+const eur=v=>v.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const num=s=>parseFloat(s.replace(',','.'));
+const el=(t,x)=>{const e=document.createElement(t);if(x!==undefined)e.textContent=x;return e};
+function del(arr,i){const b=el('button','✕');b.setAttribute('aria-label','Удалить');b.onclick=()=>{arr.splice(i,1);save();draw()};return b}
+function draw(){
+  $('est').replaceChildren(...est.map((r,i)=>{
+    const li=el('li'),s=el('span',r.n);s.append(el('small',r.q+' '+(r.u||'')+' × '+eur(r.p)));
+    li.append(s,el('b',eur(r.q*r.p)),del(est,i));return li}));
+  $('sum').textContent=eur(est.reduce((a,r)=>a+r.q*r.p,0));
+  $('list').replaceChildren(...gear.map((g,i)=>{
+    const li=el('li'),c=el('input'),l=el('label',g.n);c.type='checkbox';c.id='g'+i;c.checked=g.c;l.htmlFor=c.id;
+    c.onchange=()=>{g.c=c.checked;save()};li.append(c,l,del(gear,i));return li}));
+}
+$('f1').onsubmit=e=>{e.preventDefault();const q=num($('qty').value),p=num($('price').value);
+  if(!(q>0)||!(p>=0)){$('qty').focus();return}
+  est.push({n:$('name').value,q,p,u:$('unit').value});save();draw();e.target.reset()};
+$('f2').onsubmit=e=>{e.preventDefault();gear.push({n:$('gear').value,c:false});save();draw();e.target.reset()};
+$('reset').onclick=()=>{gear.forEach(g=>g.c=false);save();draw()};
+[1,2].forEach(n=>$('t'+n).onclick=()=>[1,2].forEach(m=>{$('s'+m).hidden=m!==n;$('t'+m).setAttribute('aria-pressed',m===n)}));
+
+['from','phone','to','addr','no'].forEach(k=>{$(k).value=load('inv_'+k,'');$(k).oninput=()=>{try{localStorage.setItem('inv_'+k,JSON.stringify($(k).value))}catch(e){}}});
+
+// Листы накладной рисуются на canvas (A4), поэтому кириллица и € не ломаются
+function pages(){
+  const W=1240,H=1754,list=[];let c,x,y;
+  const text=(t,px,py,size=26,bold,align='left')=>{x.font=(bold?'bold ':'')+size+'px sans-serif';x.textAlign=align;x.fillText(t,px,py)};
+  const line=py=>x.fillRect(80,py,W-160,2);
+  const wrap=(t,max)=>{x.font='26px sans-serif';const rows=[''];for(const ch of t){const i=rows.length-1;
+    if(x.measureText(rows[i]+ch).width>max){const cut=rows[i].lastIndexOf(' ');
+      if(cut>0){rows.push(rows[i].slice(cut+1)+ch);rows[i]=rows[i].slice(0,cut)}else rows.push(ch)}else rows[i]+=ch}return rows};
+  const head=()=>{text('№',80,y,24,1);text('Наименование',140,y,24,1);text('Кол-во',790,y,24,1,'right');text('Цена',970,y,24,1,'right');text('Сумма',1160,y,24,1,'right');line(y+14);y+=56};
+  const page=()=>{c=document.createElement('canvas');c.width=W;c.height=H;x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#000';list.push(c);y=110};
+  page();
+  text('Накладная'+($('no').value?' № '+$('no').value:''),80,y,46,1);y+=50;
+  text('Дата: '+new Date().toLocaleDateString('ru-RU'),80,y);y+=50;
+  for(const [label,id] of [['Исполнитель','from'],['Телефон','phone'],['Клиент','to'],['Адрес объекта','addr']])
+    for(const row of wrap(label+': '+$(id).value,1080)){text(row,80,y);y+=40}
+  y+=40;head();
+  est.forEach((r,i)=>{const rows=wrap(r.n,480);
+    if(y+rows.length*34>H-120){page();head()}
+    text(i+1,80,y);rows.forEach((t,j)=>text(t,140,y+j*34));
+    text(r.q.toLocaleString('ru-RU')+' '+(r.u||''),790,y,26,0,'right');text(eur(r.p),970,y,26,0,'right');text(eur(r.q*r.p),1160,y,26,0,'right');
+    y+=rows.length*34+22});
+  if(y>H-300)page();
+  line(y-12);y+=40;text('Итого: '+$('sum').textContent,1160,y,34,1,'right');
+  y+=140;text('Сдал: ______________',80,y);text('Принял: ______________',700,y);
+  return list;
+}
+
+// Минимальный PDF: каждая страница это одна JPEG-картинка
+function pdf(list){
+  const parts=[],offs=[];let len=0;
+  const add=s=>{const b=typeof s==='string'?new TextEncoder().encode(s):s;parts.push(b);len+=b.length};
+  const obj=(n,body,stream)=>{offs[n]=len;add(n+' 0 obj\n'+body+'\n');if(stream){add('stream\n');add(stream);add('\nendstream\n')}add('endobj\n')};
+  add('%PDF-1.4\n');
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');
+  obj(2,'<</Type/Pages/Count '+list.length+'/Kids['+list.map((_,i)=>(3+i*3)+' 0 R').join(' ')+']>>');
+  list.forEach((c,i)=>{const n=3+i*3,img=Uint8Array.from(atob(c.toDataURL('image/jpeg',.92).split(',')[1]),a=>a.charCodeAt(0)),draw='q 595 0 0 842 0 0 cm /I Do Q';
+    obj(n,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I '+(n+2)+' 0 R>>>>/Contents '+(n+1)+' 0 R>>');
+    obj(n+1,'<</Length '+draw.length+'>>',draw);
+    obj(n+2,'<</Type/XObject/Subtype/Image/Width '+c.width+'/Height '+c.height+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+img.length+'>>',img)});
+  const x=len,size=3+list.length*3;
+  add('xref\n0 '+size+'\n0000000000 65535 f \n');
+  for(let n=1;n<size;n++)add(String(offs[n]).padStart(10,'0')+' 00000 n \n');
+  add('trailer\n<</Size '+size+'/Root 1 0 R>>\nstartxref\n'+x+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+
+$('open').onclick=()=>{const f=$('f3');f.hidden=!f.hidden;$('open').setAttribute('aria-expanded',!f.hidden);if(!f.hidden)f.scrollIntoView()};
+// Помощник: разбор диктовки прямо в телефоне, без интернета
+const WORDS={один:1,одна:1,одну:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9,десять:10,одиннадцать:11,двенадцать:12,тринадцать:13,четырнадцать:14,пятнадцать:15,шестнадцать:16,семнадцать:17,восемнадцать:18,девятнадцать:19,двадцать:20,тридцать:30,сорок:40,пятьдесят:50,шестьдесят:60,семьдесят:70,восемьдесят:80,девяносто:90,сто:100,двести:200,триста:300,четыреста:400,пятьсот:500};
+function digits(t){const out=[];let n=null,last=0,tail='';
+  const flush=()=>{if(n!==null)out.push(n+tail);n=null;tail=''};
+  for(const w of t.split(/\s+/)){const m=w.match(/^(.*?)([.,;!?]*)$/),v=WORDS[m[1].toLowerCase()];
+    if(v===undefined){flush();out.push(w);continue}
+    if(n!==null&&!tail&&((last>=100&&v<100)||(last>=20&&last<100&&v<10)))n+=v;else{flush();n=v}
+    last=v;tail=m[2]}
+  flush();return out.join(' ')}
+const U='(?:квадратн[а-яё]*\\s+метр[а-яё]*|метр[а-яё]*\\s+квадратн[а-яё]*|квадрат[а-яё]*|кв\\.?\\s*м|м²|м2|штук[а-яё]*|шт\\.?|комплект[а-яё]*|метр[а-яё]*|м(?![а-яё])|час[а-яё]*|ч(?![а-яё]))';
+const unit=u=>!u?'шт.':/кв|м²|м2/i.test(u)?'м²':/^шт/i.test(u)?'шт.':/^комп/i.test(u)?'компл.':/^ч/i.test(u)?'ч':'м';
+function parse(text){const items=[];
+  const re=new RegExp('(.+?)\\s+(\\d+(?:[.,]\\d+)?)\\s*('+U+')?\\s*,?\\s*(?:по|цена(?:\\s+за\\s+[а-яё]+)?)\\s+(\\d+(?:[.,]\\d+)?)(?:\\s*(?:евро|€))?(?:\\s+(\\d{1,2})\\s*цент[а-яё]*)?(?:\\s+за\\s+(?:штуку|единицу|'+U+'))?','gi');
+  const rest=digits(text.replace(/\n/g,'. ')).replace(re,(all,name,q,u,p,cents)=>{
+    name=name.replace(/^(?:[\s.,;:!?-]|(?:и|ещё|еще|потом|далее|плюс|добавь)(?![а-яё]))+/i,'').trim();
+    if(!name)return all;
+    items.push({n:name[0].toUpperCase()+name.slice(1),q:num(q),u:unit(u),p:num(p)+(cents?cents/100:0)});return ''});
+  return {items,rest:rest.replace(/^[\s.,;!?]+|[\s.,;!?]+$/g,'')}}
+const preview=()=>{const r=parse($('say').value);
+  $('heard').textContent=r.items.map(i=>i.n+': '+i.q+' '+i.u+' × '+eur(i.p)).join('\n')+(r.rest?'\nНе понял: '+r.rest:'');return r};
+$('say').oninput=preview;
+$('ava').onclick=()=>{const h=$('helper');h.hidden=!h.hidden;$('ava').setAttribute('aria-expanded',!h.hidden);if(!h.hidden)$('say').focus()};
+$('take').onclick=()=>{if(rec){rec.onresult=null;rec.stop();micOff()}const r=preview();
+  if(!r.items.length){$('heard').textContent='Не нашёл позиций. Скажите так: название, количество, «по», цена.';return}
+  est.push(...r.items);save();draw();$('t1').click();$('say').value=r.rest;
+  $('heard').textContent='Добавил позиций: '+r.items.length+(r.rest?'. Остаток оставил в поле.':'.')};
+// Кнопка микрофона: распознавание речи браузера, если оно доступно
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+const noMic='Здесь кнопка не работает. Нажмите на поле и диктуйте через микрофон клавиатуры.';
+const micOff=()=>{rec=null;$('mic').textContent='🎤 Говорить';$('mic').setAttribute('aria-pressed','false')};
+$('mic').onclick=()=>{
+  if(rec){rec.stop();return}
+  if(!SR){$('heard').textContent=noMic;$('say').focus();return}
+  const r=new SR(),before=$('say').value.trim();
+  r.lang='ru-RU';r.interimResults=true;r.continuous=true;
+  r.onresult=e=>{$('say').value=(before?before+', ':'')+Array.from(e.results,x=>x[0].transcript.trim()).join(' ');preview()};
+  r.onerror=e=>{if(e.error!=='aborted')$('heard').textContent=e.error==='no-speech'?'Ничего не услышал. Нажмите ещё раз.':noMic+' Код ошибки: '+e.error;micOff()};
+  r.onend=micOff;
+  try{r.start();rec=r;$('mic').textContent='⏹ Остановить';$('mic').setAttribute('aria-pressed','true')}catch(e){$('heard').textContent=noMic}
+};
+let downloads=null;
+if(window.claude&&window.claude.use)window.claude.use('downloads').then(d=>downloads=d);
+$('f3').onsubmit=async e=>{e.preventDefault();
+  if(!est.length){$('msg').textContent='Сначала добавьте хотя бы одну позицию в смету.';return}
+  $('msg').textContent='';
+  const blob=pdf(pages()),name='nakladnaya-'+new Date().toISOString().slice(0,10)+'.pdf';
+  try{
+    if(downloads){await downloads.save({filename:name,data:blob});return}
+    const file=new File([blob],name,{type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}
+    const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();
+  }catch(err){if(err.name!=='AbortError')$('msg').textContent='PDF не сохранился. Нажмите кнопку ещё раз.'}
+};
+draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
